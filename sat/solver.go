@@ -91,6 +91,10 @@ type Solver struct {
 	// Used for clause to explain themselves.
 	tmpReason []Literal
 
+	// Temporary slice used in NewClause to filter problem clauses without
+	// mutating the caller's slice or allocating for discarded/unit clauses.
+	tmpClause []Literal
+
 	// Shared by operation that needs to put variables in a set and empty that
 	// set efficiently.
 	seenVar ResetSet
@@ -150,6 +154,7 @@ func NewSolver(ops Options) *Solver {
 		conflictBeforeReduceIncInc: 0,
 		tmpLearnts:                 make([]Literal, 0, 32),
 		tmpReason:                  make([]Literal, 0, 32),
+		tmpClause:                  make([]Literal, 0, 32),
 	}
 
 	if ops.MaxConflicts >= 0 {
@@ -242,7 +247,35 @@ func (s *Solver) AddClause(clause []Literal) error {
 	if s.decisionLevel() != 0 {
 		return fmt.Errorf("can only add clauses at the root level")
 	}
-	c, ok := NewClause(s, clause, false)
+
+	seen := make(map[Literal]struct{}, len(clause))
+	s.tmpClause = s.tmpClause[:0]
+
+	for _, lit := range clause {
+		// If the opposite literal is in the clause, then the clause is
+		// always true.
+		if _, ok := seen[lit.Opposite()]; ok {
+			return nil
+		}
+
+		// Skip duplicate literals.
+		if _, ok := seen[lit]; ok {
+			continue
+		}
+
+		seen[lit] = struct{}{}
+
+		switch s.LitValue(lit) {
+		case True:
+			return nil // clause is always true
+		case False:
+			// discard falsified literal
+		case Unknown:
+			s.tmpClause = append(s.tmpClause, lit)
+		}
+	}
+
+	c, ok := newClause(s, s.tmpClause, false)
 	if c != nil {
 		s.constraints = append(s.constraints, c)
 	}
@@ -499,7 +532,7 @@ func (s *Solver) computeLBD(literals []Literal) int {
 }
 
 func (s *Solver) record(clause []Literal, lbd int) {
-	c, _ := NewClause(s, clause, true)
+	c, _ := newClause(s, clause, true)
 	s.enqueue(clause[0], c)
 
 	if c != nil {

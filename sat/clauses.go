@@ -49,54 +49,22 @@ func (c *Clause) isLearnt() bool {
 	return c.statusMask&statusLearnt != 0
 }
 
-func NewClause(s *Solver, tmpLiterals []Literal, learnt bool) (*Clause, bool) {
-	size := len(tmpLiterals)
-
-	if !learnt {
-		seen := map[Literal]struct{}{}
-
-		for i := size - 1; i >= 0; i-- {
-			// If the opposite literal is in the clause, then the clause is
-			// always true.
-			if _, ok := seen[tmpLiterals[i].Opposite()]; ok {
-				return nil, true
-			}
-
-			// Remove the literal if it is already present.
-			if _, ok := seen[tmpLiterals[i]]; ok {
-				size--
-				tmpLiterals[i], tmpLiterals[size] = tmpLiterals[size], tmpLiterals[i]
-			}
-
-			seen[tmpLiterals[i]] = struct{}{}
-
-			switch s.LitValue(tmpLiterals[i]) {
-			case True:
-				return nil, true // clause is always true
-			case False:
-				size--
-				tmpLiterals[i], tmpLiterals[size] = tmpLiterals[size], tmpLiterals[i]
-			}
-		}
-
-		tmpLiterals = tmpLiterals[:size]
-	}
-
-	switch size {
+func newClause(s *Solver, literals []Literal, learnt bool) (*Clause, bool) {
+	switch len(literals) {
 	case 0:
 		// Empty clauses cannot be valid.
 		return nil, false
 	case 1:
 		// Directly enqueue unit facts.
-		return nil, s.enqueue(tmpLiterals[0], nil)
+		return nil, s.enqueue(literals[0], nil)
 	default:
 		// Actually create the clause.
 		c := &Clause{
 			prevPos:  2, // no previous literal
-			literals: make([]Literal, size),
+			literals: make([]Literal, len(literals)),
 		}
 
-		copy(c.literals, tmpLiterals)
+		copy(c.literals, literals)
 
 		if learnt {
 			c.statusMask |= statusLearnt
@@ -135,15 +103,18 @@ func (c *Clause) Delete(s *Solver) {
 }
 
 func (c *Clause) Simplify(s *Solver) bool {
-	k := 0
 	for _, lit := range c.literals {
-		v := s.LitValue(lit)
-		switch v {
-		case True:
+		if s.LitValue(lit) == True {
 			return true
-		case False:
-			// discard the literal.
-		case Unknown:
+		}
+	}
+
+	// After root-level propagation succeeds without conflict, any unsatisfied
+	// clause has non-False watched literals at indices 0 and 1, so only
+	// literals[2:] can contain False literals to compact away.
+	k := 2
+	for _, lit := range c.literals[2:] {
+		if s.LitValue(lit) != False {
 			c.literals[k] = lit
 			k++
 		}
