@@ -196,4 +196,3 @@ func TestNewClause_LearntPreservesAssertingLiteral(t *testing.T) {
 		t.Fatalf("literals[1] = %v, want %v (highest-level literal in literals[1:])", cl.literals[1], PositiveLiteral(c))
 	}
 }
-
