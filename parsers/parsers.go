@@ -121,7 +121,7 @@ type modelBuilder struct {
 	models [][]bool
 }
 
-func (b *modelBuilder) Problem(problem string, nVars int, nClauses int) error {
+func (b *modelBuilder) Problem(_ string, _ int, _ int) error {
 	return fmt.Errorf("model files should not have problem lines")
 }
 
