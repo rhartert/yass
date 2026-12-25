@@ -649,7 +649,7 @@ func (s *Solver) ReduceDB() {
 			s.Statistics.TotalCoreLBD += uint64(c.lbd)
 		} else {
 			s.locals[k] = c
-			k += 1
+			k++
 		}
 	}
 	s.locals = s.locals[:k]
