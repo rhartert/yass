@@ -1,0 +1,100 @@
+package sat
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestRescaleClauseActivities_IncludesCores(t *testing.T) {
+	s := NewDefaultSolver()
+	a := s.AddVariable()
+	b := s.AddVariable()
+	c := s.AddVariable()
+
+	// Record a low-LBD clause (will be promoted to cores by ReduceDB) and a
+	// high-LBD clause (stays in locals).
+	core, ok := newClause(s, []Literal{PositiveLiteral(a), PositiveLiteral(b)}, false)
+	if !ok || core == nil {
+		t.Fatalf("failed to create core clause")
+	}
+	core.statusMask |= statusLearnt
+	core.lbd = 2
+	s.locals = append(s.locals, core)
+
+	local, ok := newClause(s, []Literal{PositiveLiteral(a), PositiveLiteral(c)}, false)
+	if !ok || local == nil {
+		t.Fatalf("failed to create local clause")
+	}
+	local.statusMask |= statusLearnt
+	local.lbd = 10
+	s.locals = append(s.locals, local)
+
+	s.ReduceDB()
+	if len(s.cores) != 1 || s.cores[0] != core {
+		t.Fatalf("expected core clause in s.cores, got %v", s.cores)
+	}
+
+	// Bring clauseInc close to the rescaling threshold and bump both clauses.
+	s.clauseInc = 6e99
+	s.BumpClaActivity(local)
+	s.BumpClaActivity(core)
+
+	// Bumping the core clause repeatedly must rescale core.activity too,
+	// rather than triggering repeated rescalings that underflow clauseInc to 0.
+	for range 10 {
+		s.BumpClaActivity(core)
+	}
+
+	if core.activity > 1e100 {
+		t.Fatalf("core.activity was not rescaled: %g", core.activity)
+	}
+	if s.clauseInc == 0 {
+		t.Fatalf("clauseInc underflowed to 0")
+	}
+	if local.activity == 0 {
+		t.Fatalf("local.activity underflowed to 0")
+	}
+}
+
+func TestSimplify_SimplifiesCores(t *testing.T) {
+	s := NewDefaultSolver()
+	a := s.AddVariable()
+	b := s.AddVariable()
+	c := s.AddVariable()
+	d := s.AddVariable()
+
+	satisfiedCore, _ := newClause(s, []Literal{PositiveLiteral(a), PositiveLiteral(b)}, false)
+	satisfiedCore.statusMask |= statusLearnt
+	satisfiedCore.lbd = 2
+	shrunkCore, _ := newClause(s, []Literal{PositiveLiteral(b), PositiveLiteral(c), PositiveLiteral(d)}, false)
+	shrunkCore.statusMask |= statusLearnt
+	shrunkCore.lbd = 3
+	s.cores = append(s.cores, satisfiedCore, shrunkCore)
+
+	// Satisfy satisfiedCore (a=True) and falsify one unwatched literal of shrunkCore (d=False).
+	if err := s.AddClause([]Literal{PositiveLiteral(a)}); err != nil {
+		t.Fatalf("AddClause(a) failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{NegativeLiteral(d)}); err != nil {
+		t.Fatalf("AddClause(!d) failed: %v", err)
+	}
+
+	if ok := s.Simplify(); !ok {
+		t.Fatalf("Simplify() = false, want true")
+	}
+
+	if len(s.cores) != 1 || s.cores[0] != shrunkCore {
+		t.Fatalf("expected only shrunkCore to remain in s.cores, got len=%d", len(s.cores))
+	}
+	want := []Literal{PositiveLiteral(b), PositiveLiteral(c)}
+	if !slices.Equal(shrunkCore.literals, want) {
+		t.Fatalf("shrunkCore.literals = %v, want %v", shrunkCore.literals, want)
+	}
+	for lit, list := range s.watchers {
+		for _, w := range list {
+			if w.clause == satisfiedCore {
+				t.Fatalf("watcher list for %v still references deleted core clause", Literal(lit))
+			}
+		}
+	}
+}

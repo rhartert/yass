@@ -300,6 +300,7 @@ func (s *Solver) Simplify() bool {
 	}
 
 	s.simplifyPtr(&s.locals)
+	s.simplifyPtr(&s.cores)
 	s.simplifyPtr(&s.constraints) // could be turned off
 
 	return true
@@ -370,6 +371,9 @@ func (s *Solver) rescaleClauseActivitiesAndIncrement() {
 	s.clauseInc *= 1e-100 // important to keep proportions
 	for _, l := range s.locals {
 		l.activity *= 1e-100
+	}
+	for _, c := range s.cores {
+		c.activity *= 1e-100
 	}
 }
 
@@ -536,13 +540,13 @@ func (s *Solver) record(clause []Literal, lbd int) {
 	s.enqueue(clause[0], c)
 
 	if c != nil {
+		s.locals = append(s.locals, c)
+		c.lbd = uint32(lbd)
+
 		s.BumpClaActivity(c)
 		for _, l := range c.literals {
 			s.order.BumpScore(l.VarID())
 		}
-
-		s.locals = append(s.locals, c)
-		c.lbd = uint32(lbd)
 	}
 }
 
