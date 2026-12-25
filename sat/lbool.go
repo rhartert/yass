@@ -23,9 +23,8 @@ func (l LBool) Opposite() LBool {
 func Lift(b bool) LBool {
 	if b {
 		return True
-	} else {
-		return False
 	}
+	return False
 }
 
 func (l LBool) String() string {
