@@ -15,19 +15,33 @@ type SATSolver interface {
 	AddClause([]sat.Literal) error
 }
 
+type gzipReadCloser struct {
+	*gzip.Reader
+	file *os.File
+}
+
+func (g *gzipReadCloser) Close() error {
+	err := g.Reader.Close()
+	if cerr := g.file.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
 func reader(filename string, gzipped bool) (io.ReadCloser, error) {
 	file, err := os.Open(filename)
 	if err != nil {
 		return nil, err
 	}
-	rc := io.ReadCloser(file)
 	if gzipped {
-		rc, err = gzip.NewReader(rc)
+		gz, err := gzip.NewReader(file)
 		if err != nil {
+			file.Close()
 			return nil, err
 		}
+		return &gzipReadCloser{Reader: gz, file: file}, nil
 	}
-	return rc, nil
+	return file, nil
 }
 
 // LoadDIMACS parses the DIMACS CNF file and loads its CNF formula in the
@@ -39,19 +53,24 @@ func LoadDIMACS(filename string, gzipped bool, solver SATSolver) error {
 	}
 	defer reader.Close()
 
-	b := &builder{solver}
+	b := &builder{solver: solver}
 	return dimacs.ReadBuilder(reader, b)
 }
 
 // builder wraps the solver to implement dimacs.Builder.
 type builder struct {
 	solver SATSolver
+	nVars  int
 }
 
 func (b *builder) Problem(problem string, nVars int, nClauses int) error {
 	if problem != "cnf" {
 		return fmt.Errorf("not a CNF problem")
 	}
+	if nVars < 0 || nClauses < 0 {
+		return fmt.Errorf("invalid problem dimensions: nVars=%d nClauses=%d", nVars, nClauses)
+	}
+	b.nVars = nVars
 	for i := 0; i < nVars; i++ {
 		b.solver.AddVariable()
 	}
@@ -61,14 +80,19 @@ func (b *builder) Problem(problem string, nVars int, nClauses int) error {
 func (b *builder) Clause(tmpClause []int) error {
 	clause := make([]sat.Literal, len(tmpClause))
 	for i, l := range tmpClause {
+		var v int
 		if l < 0 {
-			clause[i] = sat.NegativeLiteral(-l - 1)
+			v = -l
+			clause[i] = sat.NegativeLiteral(v - 1)
 		} else {
-			clause[i] = sat.PositiveLiteral(l - 1)
+			v = l
+			clause[i] = sat.PositiveLiteral(v - 1)
+		}
+		if v == 0 || v > b.nVars {
+			return fmt.Errorf("literal %d out of range [1, %d]", l, b.nVars)
 		}
 	}
-	b.solver.AddClause(clause)
-	return nil
+	return b.solver.AddClause(clause)
 }
 
 func (b *builder) Comment(_ string) error {

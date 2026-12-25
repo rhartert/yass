@@ -1,7 +1,9 @@
 package parsers
 
 import (
-	_ "embed"
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -78,5 +80,65 @@ func TestParseDIMACS_gzip_notGzipFile(t *testing.T) {
 
 	if gotErr == nil {
 		t.Errorf("ParseDIMACS(): want error, got none")
+	}
+}
+
+type failingSolver struct {
+	err error
+}
+
+func (f *failingSolver) AddVariable() int              { return 0 }
+func (f *failingSolver) AddClause([]sat.Literal) error { return f.err }
+
+func TestLoadDIMACS_PropagatesAddClauseError(t *testing.T) {
+	wantErr := errors.New("boom")
+	gotErr := LoadDIMACS("testdata/test_instance.cnf", false, &failingSolver{err: wantErr})
+	if !errors.Is(gotErr, wantErr) {
+		t.Fatalf("LoadDIMACS() error = %v, want %v", gotErr, wantErr)
+	}
+}
+
+func TestLoadDIMACS_VariableOutOfRange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oob.cnf")
+	content := "p cnf 2 1\n1 3 0\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+
+	s := sat.NewDefaultSolver()
+	if err := LoadDIMACS(path, false, s); err == nil {
+		t.Fatalf("LoadDIMACS() = nil, want out-of-range error")
+	}
+}
+
+func TestLoadDIMACS_NonCNFHeader(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "not_cnf.cnf")
+	content := "p wcnf 2 1\n1 2 0\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+
+	if err := LoadDIMACS(path, false, &instance{}); err == nil {
+		t.Fatalf("LoadDIMACS() = nil, want non-CNF error")
+	}
+}
+
+func TestReadModels(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sample.models")
+	content := "c comment\n1 -2 3 0\n-1 2 -3 0\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+
+	got, err := ReadModels(path)
+	if err != nil {
+		t.Fatalf("ReadModels() unexpected error: %v", err)
+	}
+	want := [][]bool{
+		{true, false, true},
+		{false, true, false},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("ReadModels() mismatch (-want +got):\n%s", diff)
 	}
 }
