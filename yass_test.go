@@ -91,7 +91,8 @@ func toSet(s [][]bool) map[string]struct{} {
 }
 
 // solveAll returns an unordered list of all the instance's models.
-func solveAll(s *sat.Solver) [][]bool {
+func solveAll(t *testing.T, s *sat.Solver) [][]bool {
+	t.Helper()
 	for s.Solve() == sat.True {
 		// Add a new clause to forbid the last model found. Note that literal
 		// must be flipped: !(a ^ b ^ c) corresponds to (!a v !b v !c).
@@ -103,7 +104,9 @@ func solveAll(s *sat.Solver) [][]bool {
 				modelClause[i] = sat.PositiveLiteral(i)
 			}
 		}
-		s.AddClause(modelClause)
+		if err := s.AddClause(modelClause); err != nil {
+			t.Fatalf("AddClause failed: %v", err)
+		}
 	}
 	return s.Models
 }
@@ -130,7 +133,7 @@ func TestSolveAll(t *testing.T) {
 				t.Errorf("Instance parsing error: %s", err)
 			}
 
-			got := solveAll(s)
+			got := solveAll(t, s)
 
 			if len(got) != len(want) {
 				t.Errorf("Incorrect number of models: got %d, want %d", len(got), len(want))
