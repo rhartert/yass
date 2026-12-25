@@ -115,31 +115,50 @@ func run(cfg *config) error {
 	return nil
 }
 
-func main() {
-	cfg, err := parseConfig()
-	if err != nil {
-		log.Fatal(err)
-	}
-
+func runWithProfiles(cfg *config) (retErr error) {
 	if cfg.cpuProfile {
 		f, err := os.Create("cpuprof")
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
-		pprof.StartCPUProfile(f)
+		defer func() {
+			if err := f.Close(); err != nil && retErr == nil {
+				retErr = err
+			}
+		}()
+		if err := pprof.StartCPUProfile(f); err != nil {
+			return err
+		}
 		defer pprof.StopCPUProfile()
 	}
 
 	if err := run(cfg); err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	if cfg.memProfile {
 		f, err := os.Create("memprof")
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
-		pprof.WriteHeapProfile(f)
-		defer f.Close()
+		if err := pprof.WriteHeapProfile(f); err != nil {
+			_ = f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func main() {
+	cfg, err := parseConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := runWithProfiles(cfg); err != nil {
+		log.Fatal(err)
 	}
 }
