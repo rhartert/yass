@@ -478,6 +478,9 @@ func (s *Solver) analyze(conflicting *Clause) ([]Literal, int, int) {
 			s.seenVar.Add(v)
 
 			level := s.assignLevels[v]
+			if level == 0 {
+				continue
+			}
 			if level == s.decisionLevel() {
 				nImplicationPoints++
 				continue
@@ -540,9 +543,8 @@ func (s *Solver) computeLBD(literals []Literal) int {
 
 func (s *Solver) record(clause []Literal, lbd int) {
 	c, _ := newClause(s, clause, true)
-	s.enqueue(clause[0], c)
-
 	if c != nil {
+		s.enqueue(clause[0], c)
 		s.locals = append(s.locals, c)
 		c.lbd = uint32(lbd)
 

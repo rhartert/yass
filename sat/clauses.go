@@ -69,10 +69,10 @@ func newClause(s *Solver, literals []Literal, learnt bool) (*Clause, bool) {
 		if learnt {
 			c.statusMask |= statusLearnt
 
-			maxLevel := -1
-			wl := -1
-			for i, lit := range c.literals {
-				if level := s.assignLevels[lit.VarID()]; level > maxLevel {
+			wl := 1
+			maxLevel := s.assignLevels[c.literals[1].VarID()]
+			for i := 2; i < len(c.literals); i++ {
+				if level := s.assignLevels[c.literals[i].VarID()]; level > maxLevel {
 					maxLevel = level
 					wl = i
 				}

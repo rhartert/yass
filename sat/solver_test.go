@@ -112,3 +112,41 @@ func TestComputeLBD_MaxDecisionLevel(t *testing.T) {
 		t.Fatalf("computeLBD() = %d, want 2", got)
 	}
 }
+
+func TestAnalyze_DropsLevel0Literals(t *testing.T) {
+	s := NewDefaultSolver()
+	a := s.AddVariable()
+	b := s.AddVariable()
+	c := s.AddVariable()
+
+	// Add clauses before fixing a=False at level 0 (without calling Simplify)
+	// so the clauses still contain the level-0 falsified literal a.
+	if err := s.AddClause([]Literal{PositiveLiteral(a), NegativeLiteral(b), PositiveLiteral(c)}); err != nil {
+		t.Fatalf("AddClause failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{PositiveLiteral(a), NegativeLiteral(b), NegativeLiteral(c)}); err != nil {
+		t.Fatalf("AddClause failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{NegativeLiteral(a)}); err != nil {
+		t.Fatalf("AddClause(!a) failed: %v", err)
+	}
+	if conflict := s.Propagate(); conflict != nil {
+		t.Fatalf("unexpected level-0 conflict: %v", conflict)
+	}
+
+	// Assume b=True at level 1: propagates c=True and conflicts on [a, !b, !c].
+	s.assume(PositiveLiteral(b))
+	conflict := s.Propagate()
+	if conflict == nil {
+		t.Fatalf("expected conflict at level 1, got nil")
+	}
+
+	learnt, _, backtrackLevel := s.analyze(conflict)
+	want := []Literal{NegativeLiteral(b)}
+	if !slices.Equal(learnt, want) {
+		t.Fatalf("analyze() learnt = %v, want %v (level-0 literal should be omitted)", learnt, want)
+	}
+	if backtrackLevel != 0 {
+		t.Fatalf("analyze() backtrackLevel = %d, want 0", backtrackLevel)
+	}
+}

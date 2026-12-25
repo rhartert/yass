@@ -165,3 +165,35 @@ func TestSimplify_RemovesFalsifiedUnwatchedLiterals(t *testing.T) {
 	}
 }
 
+func TestNewClause_LearntPreservesAssertingLiteral(t *testing.T) {
+	s := NewDefaultSolver()
+	a := s.AddVariable()
+	b := s.AddVariable()
+	c := s.AddVariable()
+
+	// Unassigned literals must not panic with wl == -1.
+	cl, ok := newClause(s, []Literal{PositiveLiteral(a), PositiveLiteral(b)}, true)
+	if !ok || cl == nil {
+		t.Fatalf("newClause(unassigned, learnt=true) failed")
+	}
+	cl.Delete(s)
+
+	// Assign b at level 1, c at level 2, a at level 3.
+	// newClause must keep literals[0] (a) in place and watch the highest-level
+	// literal among literals[1:] (c) at index 1.
+	s.assume(PositiveLiteral(b)) // level 1
+	s.assume(PositiveLiteral(c)) // level 2
+	s.assume(PositiveLiteral(a)) // level 3
+
+	cl, ok = newClause(s, []Literal{PositiveLiteral(a), PositiveLiteral(b), PositiveLiteral(c)}, true)
+	if !ok || cl == nil {
+		t.Fatalf("newClause(learnt=true) failed")
+	}
+	if cl.literals[0] != PositiveLiteral(a) {
+		t.Fatalf("literals[0] = %v, want %v (asserting literal must not be moved)", cl.literals[0], PositiveLiteral(a))
+	}
+	if cl.literals[1] != PositiveLiteral(c) {
+		t.Fatalf("literals[1] = %v, want %v (highest-level literal in literals[1:])", cl.literals[1], PositiveLiteral(c))
+	}
+}
+
