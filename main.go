@@ -92,7 +92,7 @@ func run(cfg *config) error {
 
 	tRead := time.Now()
 	if err := parsers.LoadDIMACS(cfg.instanceFile, cfg.gzippedFile, s); err != nil {
-		return fmt.Errorf("could not load instance: %s", err)
+		return fmt.Errorf("could not load instance: %w", err)
 	}
 
 	tSolve := time.Now()

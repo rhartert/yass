@@ -50,7 +50,7 @@ func reader(filename string, gzipped bool) (io.ReadCloser, error) {
 func LoadDIMACS(filename string, gzipped bool, solver SATSolver) error {
 	reader, err := reader(filename, gzipped)
 	if err != nil {
-		return fmt.Errorf("error reading file %q: %s", filename, err)
+		return fmt.Errorf("error reading file %q: %w", filename, err)
 	}
 	defer reader.Close()
 
@@ -104,7 +104,7 @@ func (b *builder) Comment(_ string) error {
 func ReadModels(filename string) ([][]bool, error) {
 	reader, err := reader(filename, false)
 	if err != nil {
-		return nil, fmt.Errorf("error reading file %q: %s", filename, err)
+		return nil, fmt.Errorf("error reading file %q: %w", filename, err)
 	}
 	defer reader.Close()
 
