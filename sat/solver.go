@@ -1,3 +1,4 @@
+// Package sat implements a CDCL SAT solver.
 package sat
 
 import (

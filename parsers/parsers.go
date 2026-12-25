@@ -1,3 +1,4 @@
+// Package parsers loads DIMACS CNF instances and precomputed model files.
 package parsers
 
 import (
