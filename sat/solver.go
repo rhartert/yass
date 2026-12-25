@@ -219,8 +219,7 @@ func (s *Solver) LitValue(l Literal) LBool {
 
 func (s *Solver) AddVariable() int {
 	index := s.NumVariables()
-	s.watchers = append(s.watchers, nil)
-	s.watchers = append(s.watchers, nil)
+	s.watchers = append(s.watchers, nil, nil)
 
 	s.seenVar.Expand()
 	s.seenLevel.Expand()
