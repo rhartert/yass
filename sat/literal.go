@@ -35,7 +35,6 @@ func (l Literal) Opposite() Literal {
 func (l Literal) String() string {
 	if l.IsPositive() {
 		return fmt.Sprintf("%d", l.VarID())
-	} else {
-		return fmt.Sprintf("!%d", l.VarID())
 	}
+	return fmt.Sprintf("!%d", l.VarID())
 }
