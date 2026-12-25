@@ -32,7 +32,7 @@ func NewVarOrder(decay float64, phaseSaving bool) *VarOrder {
 	}
 }
 
-// AddVar adds a new variable with the given inital score and phase.
+// AddVar adds a new variable with the given initial score and phase.
 func (vo *VarOrder) AddVar(initScore float64, initPhase bool) {
 	varID := len(vo.phases)
 
