@@ -166,6 +166,9 @@ func NewSolver(ops Options) *Solver {
 		s.timeout = ops.Timeout
 	}
 
+	// Reserve index 0 for decision level 0 so seenLevel covers levels [0, NumVariables].
+	s.seenLevel.Expand()
+
 	return s
 }
 

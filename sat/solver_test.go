@@ -98,3 +98,17 @@ func TestSimplify_SimplifiesCores(t *testing.T) {
 		}
 	}
 }
+
+func TestComputeLBD_MaxDecisionLevel(t *testing.T) {
+	s := NewDefaultSolver()
+	a := s.AddVariable()
+	b := s.AddVariable()
+
+	// Assign both variables at distinct decision levels (1 and 2 == NumVariables).
+	s.assume(PositiveLiteral(a))
+	s.assume(PositiveLiteral(b))
+
+	if got := s.computeLBD([]Literal{PositiveLiteral(a), PositiveLiteral(b)}); got != 2 {
+		t.Fatalf("computeLBD() = %d, want 2", got)
+	}
+}

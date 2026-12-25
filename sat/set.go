@@ -22,13 +22,14 @@ func (rs *ResetSet) Clear() {
 	rs.addedTimestamp++
 	if rs.addedTimestamp == 0 { // overflow
 		rs.addedTimestamp = 1
-		for i := range rs.addedAt {
-			rs.addedAt[i] = 0
-		}
+		clear(rs.addedAt)
 	}
 }
 
 // Expand increases the capacity of the set.
 func (rs *ResetSet) Expand() {
+	if rs.addedTimestamp == 0 {
+		rs.addedTimestamp = 1
+	}
 	rs.addedAt = append(rs.addedAt, 0)
 }
