@@ -37,7 +37,7 @@ func reader(filename string, gzipped bool) (io.ReadCloser, error) {
 	if gzipped {
 		gz, err := gzip.NewReader(file)
 		if err != nil {
-			file.Close()
+			_ = file.Close()
 			return nil, err
 		}
 		return &gzipReadCloser{Reader: gz, file: file}, nil
@@ -47,15 +47,19 @@ func reader(filename string, gzipped bool) (io.ReadCloser, error) {
 
 // LoadDIMACS parses the DIMACS CNF file and loads its CNF formula in the
 // given SAT solver.
-func LoadDIMACS(filename string, gzipped bool, solver SATSolver) error {
-	reader, err := reader(filename, gzipped)
+func LoadDIMACS(filename string, gzipped bool, solver SATSolver) (retErr error) {
+	r, err := reader(filename, gzipped)
 	if err != nil {
 		return fmt.Errorf("error reading file %q: %w", filename, err)
 	}
-	defer reader.Close()
+	defer func() {
+		if err := r.Close(); err != nil && retErr == nil {
+			retErr = err
+		}
+	}()
 
 	b := &builder{solver: solver}
-	return dimacs.ReadBuilder(reader, b)
+	return dimacs.ReadBuilder(r, b)
 }
 
 // builder wraps the solver to implement dimacs.Builder.
@@ -101,15 +105,19 @@ func (b *builder) Comment(_ string) error {
 }
 
 // ReadModels returns the list of models (if any) contained in the given file.
-func ReadModels(filename string) ([][]bool, error) {
-	reader, err := reader(filename, false)
+func ReadModels(filename string) (_ [][]bool, retErr error) {
+	r, err := reader(filename, false)
 	if err != nil {
 		return nil, fmt.Errorf("error reading file %q: %w", filename, err)
 	}
-	defer reader.Close()
+	defer func() {
+		if err := r.Close(); err != nil && retErr == nil {
+			retErr = err
+		}
+	}()
 
 	b := &modelBuilder{}
-	if err := dimacs.ReadBuilder(reader, b); err != nil {
+	if err := dimacs.ReadBuilder(r, b); err != nil {
 		return nil, err
 	}
 
