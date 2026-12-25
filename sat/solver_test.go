@@ -150,3 +150,52 @@ func TestAnalyze_DropsLevel0Literals(t *testing.T) {
 		t.Fatalf("analyze() backtrackLevel = %d, want 0", backtrackLevel)
 	}
 }
+
+func TestSimplify_TracksRootAssignments(t *testing.T) {
+	s := NewDefaultSolver()
+	a := s.AddVariable()
+	b := s.AddVariable()
+	c := s.AddVariable()
+	d := s.AddVariable()
+
+	if err := s.AddClause([]Literal{PositiveLiteral(a), PositiveLiteral(b), PositiveLiteral(c), PositiveLiteral(d)}); err != nil {
+		t.Fatalf("AddClause failed: %v", err)
+	}
+
+	// No root assignments yet: Simplify is a no-op with simplifiedAssigns == 0.
+	if !s.Simplify() {
+		t.Fatalf("Simplify() = false, want true")
+	}
+	if s.simplifiedAssigns != 0 {
+		t.Fatalf("simplifiedAssigns = %d, want 0", s.simplifiedAssigns)
+	}
+
+	// Add a root-level unit fact (!c): Simplify must run and update simplifiedAssigns.
+	if err := s.AddClause([]Literal{NegativeLiteral(c)}); err != nil {
+		t.Fatalf("AddClause(!c) failed: %v", err)
+	}
+	if !s.Simplify() {
+		t.Fatalf("Simplify() = false, want true")
+	}
+	if s.simplifiedAssigns != 1 {
+		t.Fatalf("simplifiedAssigns = %d, want 1", s.simplifiedAssigns)
+	}
+	want := []Literal{PositiveLiteral(a), PositiveLiteral(b), PositiveLiteral(d)}
+	if !slices.Equal(s.constraints[0].literals, want) {
+		t.Fatalf("constraints[0].literals = %v, want %v", s.constraints[0].literals, want)
+	}
+
+	// Adding another root-level unit (a=True) satisfies the clause and removes it.
+	if err := s.AddClause([]Literal{PositiveLiteral(a)}); err != nil {
+		t.Fatalf("AddClause(a) failed: %v", err)
+	}
+	if !s.Simplify() {
+		t.Fatalf("Simplify() = false, want true")
+	}
+	if s.simplifiedAssigns != 2 {
+		t.Fatalf("simplifiedAssigns = %d, want 2", s.simplifiedAssigns)
+	}
+	if len(s.constraints) != 0 {
+		t.Fatalf("len(constraints) = %d, want 0", len(s.constraints))
+	}
+}

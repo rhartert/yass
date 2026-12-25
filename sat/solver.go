@@ -67,6 +67,12 @@ type Solver struct {
 	// propagated when propagated == len(trail).
 	propagated int
 
+	// Number of root-level assignments already reflected in the clause DB
+	// (locals, cores, constraints). Because root assignments are permanent and
+	// newly added/learnt clauses already exclude existing level-0 literals,
+	// Simplify only needs to scan clauses when NumAssigns() grows past this.
+	simplifiedAssigns int
+
 	// Search statistics.
 	Statistics Statistics
 
@@ -302,10 +308,20 @@ func (s *Solver) Simplify() bool {
 		return false
 	}
 
+	// Root-level assignments are permanent (monotonic), and every clause added
+	// since the last Simplify already excludes existing level-0 literals (in
+	// AddClause for problem clauses and in analyze for learnt clauses). If no
+	// new root assignments were produced by propagation, no clause can be
+	// simplified further.
+	if s.NumAssigns() == s.simplifiedAssigns {
+		return true
+	}
+
 	s.simplifyPtr(&s.locals)
 	s.simplifyPtr(&s.cores)
 	s.simplifyPtr(&s.constraints) // could be turned off
 
+	s.simplifiedAssigns = s.NumAssigns()
 	return true
 }
 
