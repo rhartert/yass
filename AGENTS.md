@@ -6,9 +6,9 @@ Guidance for coding agents working in **YASS (Yet Another SAT Solver)** (`github
 
 | Path | Role |
 | :--- | :--- |
-| `sat/` | Core CDCL SAT solver library (search, propagation, conflict analysis, clause database, variable ordering, literals). |
+| `sat/` | Core CDCL SAT solver library (search, propagation, conflict analysis, clause database, variable ordering, literals, search events). |
 | `parsers/` | DIMACS CNF (plain and gzip) and `.models` file loaders wrapping `github.com/rhartert/dimacs`. |
-| `main.go` | CLI entry point for solving a single DIMACS CNF instance with flags (`-timeout`, `-max_conflicts`, `-phase`, `-gzip`, profiling). |
+| `main.go` | CLI entry point for solving a single DIMACS CNF instance with flags (`-timeout`, `-max_conflicts`, `-phase`, `-gzip`, `-log`, profiling). |
 | `yass_test.go` | End-to-end AllSAT test runner over `testdata/`. |
 | `testdata/uf20-91/` | 1,000 small 20-var random 3-SAT instances with precomputed `.models` (~0.5s total). |
 | `testdata/sat-race-2006/` | 5 large industrial UNSAT benchmarks (multi-MB, slow—can exceed 15s). |
@@ -50,6 +50,7 @@ go test -run 'TestSolveAll/uf20-' .
 ## Go Conventions & Repo Hygiene
 
 - Keep all code `gofmt`-formatted and passing `golangci-lint run ./...` with zero warnings.
-- Keep public API boundaries clean: do not mutate caller-owned slices passed into public functions, and keep internal solver helpers unexported.
+- **Embeddable solver library boundaries:** YASS is designed to be usable as a library inside other solvers (e.g. LCG solvers), so exporting low-level SAT primitives (`Propagate`, `Watch`/`Unwatch`, `Search`, `LitValue`/`VarValue`, etc.) is intentional. Still, keep internal helpers unexported, do not mutate caller-owned slices, and use `sat.NoLiteral` (never raw `0`, which is `PositiveLiteral(0)`) as the "no literal" sentinel.
+- **Format-free `sat/` package:** Do not print to stdout/stderr or depend on logging frameworks inside `sat/`; emit structured telemetry via `Options.OnEvent` (`sat.SearchEvent`) and let callers (`main.go` or host solvers) handle formatting.
 - In library packages (`sat/`, `parsers/`), return errors or booleans instead of calling `log.Fatal*` (which terminates callers and test binaries).
 - Keep commits small, focused, and atomic. Never commit profiling outputs (`cpuprof`, `memprof`), temporary `.cnf` files, or unrelated `go.mod` edits.
