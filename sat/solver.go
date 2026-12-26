@@ -109,6 +109,10 @@ type Solver struct {
 	seenLevel ResetSet
 
 	onEvent func(SearchEvent)
+
+	// Restart schedule parameters.
+	initialRestartConflicts uint64
+	restartConflictsInc     uint64
 }
 
 // watcher represents a clause attached to the watch list of a literal.
@@ -130,14 +134,34 @@ type Options struct {
 	Timeout       time.Duration
 	PhaseSaving   bool
 	OnEvent       func(SearchEvent)
+
+	// ConflictBeforeReduce is the number of conflicts before the first clause DB
+	// reduction. If 0, DefaultOptions.ConflictBeforeReduce is used.
+	ConflictBeforeReduce uint64
+
+	// ConflictBeforeReduceInc is added to the clause DB reduction threshold after
+	// each reduction. If 0, DefaultOptions.ConflictBeforeReduceInc is used.
+	ConflictBeforeReduceInc uint64
+
+	// InitialRestartConflicts is the conflict budget for the first search run
+	// before restarting. If 0, DefaultOptions.InitialRestartConflicts is used.
+	InitialRestartConflicts uint64
+
+	// RestartConflictsInc is added to the per-run conflict budget after each
+	// restart. A value of 0 keeps a fixed restart interval.
+	RestartConflictsInc uint64
 }
 
 var DefaultOptions = Options{
-	ClauseDecay:   0.999,
-	VariableDecay: 0.95,
-	MaxConflicts:  -1,
-	Timeout:       -1,
-	PhaseSaving:   false,
+	ClauseDecay:             0.999,
+	VariableDecay:           0.95,
+	MaxConflicts:            -1,
+	Timeout:                 -1,
+	PhaseSaving:             false,
+	ConflictBeforeReduce:    20000,
+	ConflictBeforeReduceInc: 20000,
+	InitialRestartConflicts: 100,
+	RestartConflictsInc:     1000,
 }
 
 // NewDefaultSolver returns a solver configured with default options. This is
@@ -147,15 +171,30 @@ func NewDefaultSolver() *Solver {
 }
 
 func NewSolver(ops Options) *Solver {
+	conflictBeforeReduce := ops.ConflictBeforeReduce
+	if conflictBeforeReduce == 0 {
+		conflictBeforeReduce = DefaultOptions.ConflictBeforeReduce
+	}
+	conflictBeforeReduceInc := ops.ConflictBeforeReduceInc
+	if conflictBeforeReduceInc == 0 {
+		conflictBeforeReduceInc = DefaultOptions.ConflictBeforeReduceInc
+	}
+	initialRestart := ops.InitialRestartConflicts
+	if initialRestart == 0 {
+		initialRestart = DefaultOptions.InitialRestartConflicts
+	}
+
 	s := &Solver{
 		clauseDecay:                ops.ClauseDecay,
 		clauseInc:                  1,
 		order:                      NewVarOrder(ops.VariableDecay, ops.PhaseSaving),
 		maxConflict:                -1,
 		timeout:                    -1,
-		conflictBeforeReduce:       20000,
-		conflictBeforeReduceInc:    20000,
+		conflictBeforeReduce:       conflictBeforeReduce,
+		conflictBeforeReduceInc:    conflictBeforeReduceInc,
 		conflictBeforeReduceIncInc: 0,
+		initialRestartConflicts:    initialRestart,
+		restartConflictsInc:        ops.RestartConflictsInc,
 		tmpLearnts:                 make([]Literal, 0, 32),
 		tmpReason:                  make([]Literal, 0, 32),
 		tmpClause:                  make([]Literal, 0, 32),
@@ -344,7 +383,7 @@ func (s *Solver) decisionLevel() int {
 }
 
 func (s *Solver) Solve() LBool {
-	numConflicts := uint64(100)
+	numConflicts := s.initialRestartConflicts
 	status := Unknown
 
 	s.startTime = time.Now()
@@ -356,7 +395,7 @@ func (s *Solver) Solve() LBool {
 
 	for status == Unknown {
 		status = s.Search(numConflicts)
-		numConflicts += 1000
+		numConflicts += s.restartConflictsInc
 
 		if s.shouldStop() {
 			break

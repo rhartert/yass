@@ -305,3 +305,111 @@ func TestPropagate_InPlaceCompaction_ConflictAtFirstWatcher(t *testing.T) {
 		t.Fatalf("VarValue(b) = %v, want True (trailing watcher C1 should fire)", s.VarValue(b))
 	}
 }
+
+func addPigeonhole(t *testing.T, s *Solver, pigeons, holes int) {
+	t.Helper()
+	vars := make([][]int, pigeons)
+	for p := range pigeons {
+		vars[p] = make([]int, holes)
+		for h := range holes {
+			vars[p][h] = s.AddVariable()
+		}
+	}
+	for p := range pigeons {
+		clause := make([]Literal, holes)
+		for h := range holes {
+			clause[h] = PositiveLiteral(vars[p][h])
+		}
+		if err := s.AddClause(clause); err != nil {
+			t.Fatalf("AddClause failed: %v", err)
+		}
+	}
+	for h := range holes {
+		for p1 := range pigeons {
+			for p2 := p1 + 1; p2 < pigeons; p2++ {
+				if err := s.AddClause([]Literal{NegativeLiteral(vars[p1][h]), NegativeLiteral(vars[p2][h])}); err != nil {
+					t.Fatalf("AddClause failed: %v", err)
+				}
+			}
+		}
+	}
+}
+
+func TestOptions_ReduceDBAndRestartThresholds(t *testing.T) {
+	t.Run("defaults_and_zero_fallback", func(t *testing.T) {
+		def := NewDefaultSolver()
+		if def.conflictBeforeReduce != DefaultOptions.ConflictBeforeReduce ||
+			def.conflictBeforeReduceInc != DefaultOptions.ConflictBeforeReduceInc ||
+			def.initialRestartConflicts != DefaultOptions.InitialRestartConflicts ||
+			def.restartConflictsInc != DefaultOptions.RestartConflictsInc {
+			t.Fatalf("NewDefaultSolver() did not apply DefaultOptions thresholds")
+		}
+
+		zero := NewSolver(Options{ClauseDecay: 0.999, VariableDecay: 0.95})
+		if zero.conflictBeforeReduce != DefaultOptions.ConflictBeforeReduce {
+			t.Errorf("conflictBeforeReduce = %d, want %d", zero.conflictBeforeReduce, DefaultOptions.ConflictBeforeReduce)
+		}
+		if zero.conflictBeforeReduceInc != DefaultOptions.ConflictBeforeReduceInc {
+			t.Errorf("conflictBeforeReduceInc = %d, want %d", zero.conflictBeforeReduceInc, DefaultOptions.ConflictBeforeReduceInc)
+		}
+		if zero.initialRestartConflicts != DefaultOptions.InitialRestartConflicts {
+			t.Errorf("initialRestartConflicts = %d, want %d", zero.initialRestartConflicts, DefaultOptions.InitialRestartConflicts)
+		}
+		if zero.restartConflictsInc != 0 {
+			t.Errorf("restartConflictsInc = %d, want 0 (explicit fixed interval)", zero.restartConflictsInc)
+		}
+	})
+
+	t.Run("custom_reduce_db_threshold", func(t *testing.T) {
+		var reduceConflicts []uint64
+		opts := DefaultOptions
+		opts.ConflictBeforeReduce = 10
+		opts.ConflictBeforeReduceInc = 15
+		opts.OnEvent = func(ev SearchEvent) {
+			if ev.Kind == EventReduceDB {
+				reduceConflicts = append(reduceConflicts, ev.Conflicts)
+			}
+		}
+
+		s := NewSolver(opts)
+		addPigeonhole(t, s, 6, 5)
+		if got := s.Solve(); got != False {
+			t.Fatalf("Solve() = %v, want False", got)
+		}
+
+		if len(reduceConflicts) < 2 {
+			t.Fatalf("got %d EventReduceDB events, want at least 2 (conflicts=%v)", len(reduceConflicts), reduceConflicts)
+		}
+		if reduceConflicts[0] < 10 || reduceConflicts[0] >= 50 {
+			t.Errorf("first EventReduceDB at %d conflicts, want in [10, 50)", reduceConflicts[0])
+		}
+		if reduceConflicts[1] < 25 {
+			t.Errorf("second EventReduceDB at %d conflicts, want >= 25 (10 + 15)", reduceConflicts[1])
+		}
+	})
+
+	t.Run("custom_restart_schedule", func(t *testing.T) {
+		var restartConflicts []uint64
+		opts := DefaultOptions
+		opts.InitialRestartConflicts = 5
+		opts.RestartConflictsInc = 0
+		opts.OnEvent = func(ev SearchEvent) {
+			if ev.Kind == EventRestart {
+				restartConflicts = append(restartConflicts, ev.Conflicts)
+			}
+		}
+
+		s := NewSolver(opts)
+		addPigeonhole(t, s, 6, 5)
+		if got := s.Solve(); got != False {
+			t.Fatalf("Solve() = %v, want False", got)
+		}
+
+		if len(restartConflicts) < 5 {
+			t.Fatalf("got %d EventRestart events, want at least 5 (conflicts=%v)", len(restartConflicts), restartConflicts)
+		}
+		if restartConflicts[0] > 20 {
+			t.Errorf("first EventRestart at %d conflicts, want <= 20 (initial budget 5)", restartConflicts[0])
+		}
+	})
+}
