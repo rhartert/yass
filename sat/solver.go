@@ -108,7 +108,7 @@ type Solver struct {
 	// time.
 	seenLevel ResetSet
 
-	printCount int
+	onEvent func(SearchEvent)
 }
 
 // watcher represents a clause attached to the watch list of a literal.
@@ -129,6 +129,7 @@ type Options struct {
 	MaxConflicts  int64
 	Timeout       time.Duration
 	PhaseSaving   bool
+	OnEvent       func(SearchEvent)
 }
 
 var DefaultOptions = Options{
@@ -158,6 +159,7 @@ func NewSolver(ops Options) *Solver {
 		tmpLearnts:                 make([]Literal, 0, 32),
 		tmpReason:                  make([]Literal, 0, 32),
 		tmpClause:                  make([]Literal, 0, 32),
+		onEvent:                    ops.OnEvent,
 	}
 
 	if ops.MaxConflicts >= 0 {
@@ -350,8 +352,7 @@ func (s *Solver) Solve() LBool {
 		AvgConflictLevel: NewEMA(0.9999),
 	}
 
-	fmt.Printf("c variables: %d\n", s.NumVariables())
-	fmt.Printf("c clauses:   %d\n", s.NumConstraints())
+	s.emitEvent(EventStart, Unknown)
 
 	for status == Unknown {
 		status = s.Search(numConflicts)
@@ -362,7 +363,7 @@ func (s *Solver) Solve() LBool {
 		}
 	}
 
-	s.printSearchStats(' ')
+	s.emitEvent(EventFinish, status)
 
 	s.backtrackTo(0)
 	return status
@@ -590,10 +591,10 @@ func (s *Solver) Search(nConflicts uint64) LBool {
 	conflictLimit := s.Statistics.Conflicts + nConflicts
 
 	for !s.shouldStop() {
-		if s.Statistics.Iterations%100000 == 0 {
-			s.printSearchStats(' ')
-		}
 		s.Statistics.Iterations++
+		if s.Statistics.Iterations%100000 == 0 {
+			s.emitEvent(EventProgress, Unknown)
+		}
 
 		if conflict := s.Propagate(); conflict != nil {
 			s.Statistics.Conflicts++
@@ -626,7 +627,7 @@ func (s *Solver) Search(nConflicts uint64) LBool {
 			s.conflictBeforeReduceInc += s.conflictBeforeReduceIncInc
 			s.conflictBeforeReduce += s.conflictBeforeReduceInc
 			s.ReduceDB()
-			s.printSearchStats('C')
+			s.emitEvent(EventReduceDB, Unknown)
 		}
 
 		if s.NumAssigns() == s.NumVariables() { // solution found
@@ -637,7 +638,7 @@ func (s *Solver) Search(nConflicts uint64) LBool {
 
 		if s.Statistics.Conflicts > conflictLimit {
 			s.backtrackTo(0)
-			s.printSearchStats('R')
+			s.emitEvent(EventRestart, Unknown)
 			return Unknown
 		}
 
@@ -730,25 +731,30 @@ func (s *Solver) saveModel() {
 	s.Models = append(s.Models, model)
 }
 
-const statsHeader = `c
-c -------------------------------------------------------------------
-c         time  #conflict     #local      #core   core-lbd     clevel
-c -------------------------------------------------------------------`
-
-func (s *Solver) printSearchStats(event byte) {
-	if s.printCount%20 == 0 {
-		fmt.Println(statsHeader)
+func (s *Solver) emitEvent(kind EventKind, status LBool) {
+	if s.onEvent == nil {
+		return
 	}
-
-	s.printCount++
-	fmt.Printf(
-		"c %s %9.2fs %10d %10d %10d %10.2f %9.2f%%\n",
-		string(event),
-		time.Since(s.startTime).Seconds(),
-		s.Statistics.Conflicts,
-		len(s.locals),
-		len(s.cores),
-		float64(s.Statistics.TotalCoreLBD)/float64(len(s.cores)),
-		s.Statistics.AvgConflictLevel.Val()*100/float64(s.NumVariables()),
-	)
+	var elapsed time.Duration
+	if !s.startTime.IsZero() {
+		elapsed = time.Since(s.startTime)
+	}
+	var meanCoreLBD float64
+	if len(s.cores) > 0 {
+		meanCoreLBD = float64(s.Statistics.TotalCoreLBD) / float64(len(s.cores))
+	}
+	s.onEvent(SearchEvent{
+		Kind:             kind,
+		Status:           status,
+		Elapsed:          elapsed,
+		Variables:        s.NumVariables(),
+		Constraints:      s.NumConstraints(),
+		Locals:           len(s.locals),
+		Cores:            len(s.cores),
+		Conflicts:        s.Statistics.Conflicts,
+		Propagations:     s.Statistics.Propagations,
+		Restarts:         s.Statistics.Restarts,
+		MeanCoreLBD:      meanCoreLBD,
+		AvgConflictLevel: s.Statistics.AvgConflictLevel.Val(),
+	})
 }
