@@ -123,55 +123,71 @@ func (c *Clause) Simplify(s *Solver) bool {
 	return false
 }
 
-func (c *Clause) Propagate(s *Solver, l Literal) bool {
-	// Make sure that the triggering literal is c.literals[1]. This simplifies
-	// the rest of this function as c.literals[0] is always the literal to be
+// propResult describes how Solver.Propagate should handle a clause's watcher
+// after propagating a falsified literal in the clause.
+type propResult uint8
+
+const (
+	// propMoved means the clause found another non-false literal and moved its
+	// watch there, so the watcher should be dropped from the current watch list.
+	propMoved propResult = iota
+
+	// propKeep means the clause stays on the current watch list with the
+	// returned guard literal (it is either already satisfied or unit-propagated).
+	propKeep
+
+	// propConflict means the clause is falsified (conflicting) and stays on the
+	// current watch list with the returned guard literal; propagation must stop.
+	propConflict
+)
+
+func (c *Clause) propagate(s *Solver, opp Literal) (propResult, Literal) {
+	lits := c.literals
+	// Make sure that the triggering literal is lits[1]. This simplifies
+	// the rest of this function as lits[0] is always the literal to be
 	// potentially enqueued (if all other literals are false).
-	opp := l.Opposite()
-	if c.literals[0] == opp {
-		c.literals[0] = c.literals[1]
-		c.literals[1] = opp
+	if lits[0] == opp {
+		lits[0] = lits[1]
+		lits[1] = opp
 	}
 
-	// If c.literals[0] is True, then the clause is already true.
-	if s.LitValue(c.literals[0]) == True {
-		s.Watch(c, l, c.literals[0])
-		return true
+	// If lits[0] is True, then the clause is already true.
+	first := lits[0]
+	if s.LitValue(first) == True {
+		return propKeep, first
 	}
 
 	// Look for a new literal to watch, starting from the position of the
-	// previous watched literal. If a True literal is found, then the clause
-	// is already true and no propagation is required.
-
-	// Reset the position to start the search from if it is not valid anymore.
-	// This can happen if the  previous watched literal was removed or moved
-	// during a clause simplification.
-	if c.prevPos >= len(c.literals) {
+	// previous watched literal. Reset prevPos if it became invalid after
+	// clause simplification.
+	if c.prevPos >= len(lits) {
 		c.prevPos = 2
 	}
-	for i, lit := range c.literals[c.prevPos:] {
+	for i, lit := range lits[c.prevPos:] {
 		if s.LitValue(lit) != False {
 			c.prevPos += i
-			c.literals[1] = lit
-			c.literals[c.prevPos] = l.Opposite()
-			s.Watch(c, lit.Opposite(), c.literals[0])
-			return true
+			lits[1] = lit
+			lits[c.prevPos] = opp
+			s.Watch(c, lit.Opposite(), first)
+			return propMoved, NoLiteral
 		}
 	}
-	for i, lit := range c.literals[2:c.prevPos] {
+	for i, lit := range lits[2:c.prevPos] {
 		if s.LitValue(lit) != False {
 			c.prevPos = i + 2
-			c.literals[1] = lit
-			c.literals[c.prevPos] = l.Opposite()
-			s.Watch(c, lit.Opposite(), c.literals[0])
-			return true
+			lits[1] = lit
+			lits[c.prevPos] = opp
+			s.Watch(c, lit.Opposite(), first)
+			return propMoved, NoLiteral
 		}
 	}
 
 	// Attempt to assign the first literal to True to satisfy the clause as all
-	// other literals in literals[1:] are False.
-	s.Watch(c, l, c.literals[0])
-	return s.enqueue(c.literals[0], c)
+	// other literals in lits[1:] are False.
+	if s.enqueue(first, c) {
+		return propKeep, first
+	}
+	return propConflict, first
 }
 
 func (c *Clause) explainConflict(outReason *[]Literal) {

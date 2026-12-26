@@ -1,10 +1,16 @@
 package sat
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // Literal represents a literal, which either represent a boolean variable or
 // its negation.
 type Literal uint32
+
+// NoLiteral is a sentinel value representing the absence of a literal.
+const NoLiteral Literal = math.MaxUint32
 
 // PositiveLiteral returns the positive literal of variable v.
 func PositiveLiteral(v int) Literal {
@@ -33,6 +39,9 @@ func (l Literal) Opposite() Literal {
 }
 
 func (l Literal) String() string {
+	if l == NoLiteral {
+		return "none"
+	}
 	if l.IsPositive() {
 		return fmt.Sprintf("%d", l.VarID())
 	}

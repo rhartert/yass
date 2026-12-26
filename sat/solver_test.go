@@ -199,3 +199,109 @@ func TestSimplify_TracksRootAssignments(t *testing.T) {
 		t.Fatalf("len(constraints) = %d, want 0", len(s.constraints))
 	}
 }
+
+func TestPropagate_InPlaceCompaction_ConflictAfterMovedWatch(t *testing.T) {
+	s := NewDefaultSolver()
+	x := s.AddVariable()
+	a := s.AddVariable()
+	b := s.AddVariable()
+	c := s.AddVariable()
+	d := s.AddVariable()
+	e := s.AddVariable()
+
+	// All five clauses initially watch !x (triggered when x=False).
+	// C0: [x, a, b]   -> watch moves from !x to !b when !x propagates.
+	// C1: [x, c]      -> guard hit (c=True), stays on !x.
+	// C2: [x, d, !e]  -> when e=True and !x propagates, unit-propagates d=True.
+	// C3: [x, !d, !e] -> conflicts on !d right after C2, aborts scan.
+	// C4: [x, a]      -> trailing watcher after C3, must be preserved on !x.
+	if err := s.AddClause([]Literal{PositiveLiteral(x), PositiveLiteral(a), PositiveLiteral(b)}); err != nil {
+		t.Fatalf("AddClause C0 failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{PositiveLiteral(x), PositiveLiteral(c)}); err != nil {
+		t.Fatalf("AddClause C1 failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{PositiveLiteral(x), PositiveLiteral(d), NegativeLiteral(e)}); err != nil {
+		t.Fatalf("AddClause C2 failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{PositiveLiteral(x), NegativeLiteral(d), NegativeLiteral(e)}); err != nil {
+		t.Fatalf("AddClause C3 failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{PositiveLiteral(x), PositiveLiteral(a)}); err != nil {
+		t.Fatalf("AddClause C4 failed: %v", err)
+	}
+
+	s.assume(PositiveLiteral(c))
+	s.assume(PositiveLiteral(e))
+	if conflict := s.Propagate(); conflict != nil {
+		t.Fatalf("unexpected conflict before assuming !x: %v", conflict)
+	}
+
+	// Propagating !x moves C0, keeps C1 (guard hit) and C2 (unit d=True),
+	// conflicts on C3, and must preserve trailing watcher C4.
+	s.assume(NegativeLiteral(x))
+	conflict := s.Propagate()
+	if conflict != s.constraints[3] {
+		t.Fatalf("Propagate() conflict = %v, want C3 (%v)", conflict, s.constraints[3])
+	}
+
+	// Verify exact watcher compaction on !x: [C1, C2, C3, C4].
+	got := make([]*Clause, len(s.watchers[NegativeLiteral(x)]))
+	for i, w := range s.watchers[NegativeLiteral(x)] {
+		got[i] = w.clause
+	}
+	want := []*Clause{s.constraints[1], s.constraints[2], s.constraints[3], s.constraints[4]}
+	if !slices.Equal(got, want) {
+		t.Fatalf("watchers[!x] = %v, want %v", got, want)
+	}
+
+	// After backtracking to level 0, assuming !x alone must still fire C4 and
+	// propagate a=True.
+	s.backtrackTo(0)
+	s.assume(NegativeLiteral(x))
+	if conflict := s.Propagate(); conflict != nil {
+		t.Fatalf("unexpected conflict after backtrack: %v", conflict)
+	}
+	if s.VarValue(a) != True {
+		t.Fatalf("VarValue(a) = %v, want True (trailing watcher C4 should fire)", s.VarValue(a))
+	}
+}
+
+func TestPropagate_InPlaceCompaction_ConflictAtFirstWatcher(t *testing.T) {
+	s := NewDefaultSolver()
+	y := s.AddVariable()
+	x := s.AddVariable()
+	d := s.AddVariable()
+	b := s.AddVariable()
+
+	// Assuming !y enqueues !x first, then !d, so !x is propagated while d is
+	// already False, triggering an immediate conflict at index 0 of watchers[!x].
+	if err := s.AddClause([]Literal{PositiveLiteral(y), NegativeLiteral(x)}); err != nil {
+		t.Fatalf("AddClause [y, !x] failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{PositiveLiteral(y), NegativeLiteral(d)}); err != nil {
+		t.Fatalf("AddClause [y, !d] failed: %v", err)
+	}
+	// C0: [x, d] is at index 0 of watchers[!x] and conflicts immediately.
+	// C1: [x, b] is at index 1 of watchers[!x] and must remain intact.
+	if err := s.AddClause([]Literal{PositiveLiteral(x), PositiveLiteral(d)}); err != nil {
+		t.Fatalf("AddClause C0 failed: %v", err)
+	}
+	if err := s.AddClause([]Literal{PositiveLiteral(x), PositiveLiteral(b)}); err != nil {
+		t.Fatalf("AddClause C1 failed: %v", err)
+	}
+
+	s.assume(NegativeLiteral(y))
+	if conflict := s.Propagate(); conflict != s.constraints[2] {
+		t.Fatalf("Propagate() conflict = %v, want C0 (%v)", conflict, s.constraints[2])
+	}
+
+	s.backtrackTo(0)
+	s.assume(NegativeLiteral(x))
+	if conflict := s.Propagate(); conflict != nil {
+		t.Fatalf("unexpected conflict after backtrack: %v", conflict)
+	}
+	if s.VarValue(b) != True {
+		t.Fatalf("VarValue(b) = %v, want True (trailing watcher C1 should fire)", s.VarValue(b))
+	}
+}

@@ -86,10 +86,6 @@ type Solver struct {
 	// Models.
 	Models [][]bool
 
-	// Temporary slice used in the Propagate function. The slice is re-used by
-	// all Propagate calls to avoid unnecessarily allocating new slices.
-	tmpWatchers []watcher
-
 	// Temporary slice used in Analyze to accumulate literals before these are
 	// used to create a new learnt clause. Having one shared buffer between all
 	// call reduces the overhead of having to grow each time Analye is called.
@@ -401,11 +397,11 @@ func (s *Solver) Propagate() *Clause {
 		l := s.trail[s.propagated]
 		s.propagated++
 
-		s.tmpWatchers = s.tmpWatchers[:0]
-		s.tmpWatchers = append(s.tmpWatchers, s.watchers[l]...)
-		s.watchers[l] = s.watchers[l][:0]
-
-		for i, w := range s.tmpWatchers {
+		opp := l.Opposite()
+		ws := s.watchers[l]
+		j := 0
+		for i := 0; i < len(ws); i++ {
+			w := ws[i]
 			s.Statistics.Propagations++
 
 			// No need to propagate the clause if its guard is true. This block
@@ -416,19 +412,32 @@ func (s *Solver) Propagate() *Clause {
 			// yield to different conflict analysis and learnt clauses.
 			if s.LitValue(w.guard) == True {
 				s.Statistics.Guards++
-				s.watchers[l] = append(s.watchers[l], w)
+				if j != i {
+					ws[j] = w
+				}
+				j++
 				continue
 			}
 
-			if w.clause.Propagate(s, l) {
+			switch res, guard := w.clause.propagate(s, opp); res {
+			case propMoved:
 				continue
+			case propKeep:
+				ws[j] = watcher{clause: w.clause, guard: guard}
+				j++
+			case propConflict:
+				ws[j] = watcher{clause: w.clause, guard: guard}
+				j++
+				if j < i+1 {
+					j += copy(ws[j:], ws[i+1:])
+					clear(ws[j:])
+					s.watchers[l] = ws[:j]
+				}
+				return w.clause
 			}
-
-			// Constraint is conflicting, copy remaining watchers
-			// and return the constraint.
-			s.watchers[l] = append(s.watchers[l], s.tmpWatchers[i+1:]...)
-			return w.clause
 		}
+		clear(ws[j:])
+		s.watchers[l] = ws[:j]
 	}
 
 	return nil
@@ -462,7 +471,7 @@ func (s *Solver) analyze(conflicting *Clause) ([]Literal, int, int) {
 	// Note that the first literal is reserved for the FUIP which is set at the
 	// end of this function.
 	s.tmpLearnts = s.tmpLearnts[:0]
-	s.tmpLearnts = append(s.tmpLearnts, 0)
+	s.tmpLearnts = append(s.tmpLearnts, NoLiteral)
 
 	// Clause to generate an explanation, starting with the conflicting clause.
 	c := conflicting

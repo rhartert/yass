@@ -69,3 +69,12 @@ func TestLiteral(t *testing.T) {
 		}
 	}
 }
+
+func TestNoLiteral(t *testing.T) {
+	if NoLiteral == PositiveLiteral(0) || NoLiteral == NegativeLiteral(0) {
+		t.Fatalf("NoLiteral (%v) must not collide with variable 0 literals", NoLiteral)
+	}
+	if got := NoLiteral.String(); got != "none" {
+		t.Errorf("NoLiteral.String() = %q, want %q", got, "none")
+	}
+}
